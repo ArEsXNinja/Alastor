@@ -1,0 +1,219 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── Google Fonts: Outfit + JetBrains Mono (loaded via index.html) ── */
+
+/* ─── CSS Custom Properties ──────────────────────────────────────── */
+:root {
+  /* Core surfaces — off-blacks, never #000 */
+  --void:        #060a12;
+  --surface:     #0b1222;
+  --panel:       #0f1830;
+  --panel-hover: #131e38;
+
+  /* Borders */
+  --border:      rgba(80, 100, 140, 0.14);
+  --border-hi:   rgba(80, 100, 140, 0.28);
+
+  /* Single accent — desaturated electric, saturation ~65% */
+  --accent:      #2da5d4;
+  --accent-dim:  rgba(45, 165, 212, 0.10);
+  --accent-lo:   rgba(45, 165, 212, 0.06);
+
+  /* State palette */
+  --ok:          #2ec486;
+  --warn:        #d4952a;
+  --danger:      #d4475c;
+
+  /* Text hierarchy */
+  --text-1:      #dfe6f0;
+  --text-2:      #8499b8;
+  --text-3:      #4d6380;
+
+  /* Font stacks */
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-mono:    'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+}
+
+/* ─── Base layer ─────────────────────────────────────────────────── */
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--void);
+    color: var(--text-1);
+    font-family: var(--font-display);
+    overflow: hidden;
+  }
+
+  /* Dot grid — fixed, pointer-events-none */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      radial-gradient(circle at 30% 0%, rgba(45, 165, 212, 0.04) 0%, transparent 50%),
+      radial-gradient(rgba(80, 100, 140, 0.07) 1px, transparent 1px);
+    background-size: 100% 100%, 28px 28px;
+  }
+}
+
+/* ─── Component layer ────────────────────────────────────────────── */
+@layer components {
+
+  /* Glass panels — liquid glass with inner refraction, no outer glow */
+  .glass-panel {
+    background: rgba(11, 18, 34, 0.72);
+    backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.03),
+      0 4px 20px rgba(0, 0, 0, 0.4);
+  }
+
+  .glass-panel-hi {
+    background: rgba(15, 24, 48, 0.82);
+    backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid var(--border-hi);
+    border-radius: 16px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.07),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.04),
+      0 8px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Terminal surface */
+  .terminal-surface {
+    background: rgba(6, 10, 18, 0.92);
+    border-top: 1px solid var(--border);
+    box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Input focus ring — inner ring only, never outer glow */
+  .input-ring {
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .input-ring:focus-within {
+    border-color: rgba(45, 165, 212, 0.4);
+    box-shadow:
+      inset 0 0 0 1px rgba(45, 165, 212, 0.15),
+      0 0 0 3px rgba(45, 165, 212, 0.06);
+  }
+
+  /* Gradient border wrapper */
+  .gradient-border {
+    background: linear-gradient(
+      135deg,
+      rgba(45, 165, 212, 0.22),
+      rgba(80, 100, 140, 0.08),
+      rgba(45, 165, 212, 0.12)
+    );
+    border-radius: 17px;
+    padding: 1px;
+  }
+
+  /* Active press feedback */
+  .btn-press {
+    transition: transform 0.1s;
+  }
+  .btn-press:active {
+    transform: translateY(1px) scale(0.98);
+  }
+
+  /* Capability card hover */
+  .cap-card {
+    transition: border-color 0.25s, background-color 0.25s;
+  }
+  .cap-card:hover {
+    border-color: rgba(45, 165, 212, 0.2);
+    background-color: rgba(15, 24, 48, 0.5);
+  }
+}
+
+/* ─── Utility layer ──────────────────────────────────────────────── */
+@layer utilities {
+
+  /* Status dot — opacity-only pulse (no scale jitter) */
+  .status-pulse {
+    animation: status-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes status-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.4; }
+  }
+
+  /* Terminal cursor */
+  .terminal-cursor::after {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    background: var(--text-1);
+    animation: blink 1s step-end infinite;
+    vertical-align: middle;
+    margin-left: 3px;
+    border-radius: 1px;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0; }
+  }
+
+  /* Shimmer skeleton */
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      rgba(80, 100, 140, 0.06) 25%,
+      rgba(80, 100, 140, 0.15) 50%,
+      rgba(80, 100, 140, 0.06) 75%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.8s infinite linear;
+    border-radius: 6px;
+  }
+  @keyframes shimmer {
+    0%   { background-position: -200% center; }
+    100% { background-position:  200% center; }
+  }
+
+  /* Float — gentle vertical bob */
+  .animate-float {
+    animation: float 5s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-8px); }
+  }
+}
+
+/* ─── Scrollbar (Webkit) ─────────────────────────────────────────── */
+::-webkit-scrollbar       { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-hi);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 165, 212, 0.3);
+}

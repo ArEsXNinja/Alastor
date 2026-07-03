@@ -1,0 +1,208 @@
+---
+name: alastor-native-engine
+version: "0.1.0-patched"
+description: >
+  Tauri v2 desktop application. Builds native installers for Linux
+  (AppImage + .deb) and Windows (NSIS .exe + .msi). No containerization —
+  runs on host OS with direct WebView. All 2.0 dependency regressions
+  have been pinned to stable baselines before build.
+
+# ── Runtime Requirements ───────────────────────────────────────────────
+runtime:
+  node: ">=20.19.0"          # Vite 5 minimum — Node 18 is NOT supported
+  rust: "stable"             # tested against 1.78+
+  cargo: ">=1.78.0"
+
+# ── Pre-flight Checks ──────────────────────────────────────────────────
+preflight:
+  - name: "Assert Node version"
+    run: |
+      NODE_VER=$(node -e "process.exit(parseInt(process.versions.node) < 20 ? 1 : 0)")
+      if [ $? -ne 0 ]; then
+        echo "FATAL: Node 18 detected. Vite 5 requires Node >=20.19.0. Aborting."
+        exit 1
+      fi
+
+  - name: "Assert Rust toolchain"
+    run: |
+      rustup show active-toolchain | grep -q stable || {
+        echo "FATAL: Rust stable toolchain not active."
+        exit 1
+      }
+
+  - name: "Assert package.json versions (regression guard)"
+    run: |
+      python3 - <<'PYEOF'
+      import json, sys
+      with open("package.json") as f:
+          p = json.load(f)
+      deps = {**p.get("dependencies",{}), **p.get("devDependencies",{})}
+      guards = {
+          "vite":          ("^5", "^7 introduced Node 18 breakage — BUG-01"),
+          "zustand":       ("^4", "^5 broke store middleware — BUG-02"),
+          "lucide-react":  ("^0", "^1 changed LucideIcon type exports — BUG-07"),
+          "framer-motion": ("^11","^12 deprecated useAnimation() — BUG review"),
+      }
+      failed = False
+      for pkg, (expected_major, reason) in guards.items():
+          actual = deps.get(pkg, "MISSING")
+          if not actual.startswith(expected_major):
+              print(f"VERSION GUARD FAIL: {pkg} is {actual}, expected {expected_major}.x — {reason}")
+              failed = True
+      if failed:
+          sys.exit(1)
+      print("All version guards passed.")
+      PYEOF
+
+  - name: "Assert plugin-opener is NOT in dependencies"
+    run: |
+      python3 -c "
+      import json, sys
+      with open('package.json') as f:
+          p = json.load(f)
+      if '@tauri-apps/plugin-opener' in p.get('dependencies', {}):
+          print('FATAL: plugin-opener found in dependencies but Rust side is not wired — BUG-03.')
+          sys.exit(1)
+      print('plugin-opener check passed.')
+      "
+
+  - name: "Assert CSS variables defined in index.css"
+    run: |
+      grep -q "\-\-accent" src/index.css || {
+        echo "FATAL: :root CSS variables missing from src/index.css — BUG-06."
+        echo "Add the :root block from index.css.patch before deploying."
+        exit 1
+      }
+
+# ── Dependency Install ─────────────────────────────────────────────────
+install:
+  - name: "Clean install (no cache drift)"
+    run: |
+      rm -rf node_modules
+      npm ci --prefer-offline
+
+# ── Platform Matrix ────────────────────────────────────────────────────
+matrix:
+  - id: linux-x64
+    os: ubuntu-22.04          # WebKitGTK 4.1 available here; ubuntu-24 also fine
+    target: x86_64-unknown-linux-gnu
+    artifacts:
+      - src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+      - src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+
+  - id: windows-x64
+    os: windows-2022
+    target: x86_64-pc-windows-msvc
+    artifacts:
+      - src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+      - src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+
+# ── System Dependencies (per platform) ────────────────────────────────
+system_deps:
+  linux-x64:
+    run: |
+      sudo apt-get update -y
+      sudo apt-get install -y \
+        libwebkit2gtk-4.1-dev \
+        libappindicator3-dev  \
+        librsvg2-dev          \
+        patchelf              \
+        libgtk-3-dev          \
+        libssl-dev            \
+        pkg-config
+
+  windows-x64:
+    run: |
+      # WebView2 runtime is pre-installed on windows-2022 runners.
+      # NSIS installer is bundled with Tauri CLI — no manual install needed.
+      echo "Windows system deps satisfied by runner image."
+
+# ── Rust Target Setup ─────────────────────────────────────────────────
+rust_targets:
+  linux-x64:
+    run: rustup target add x86_64-unknown-linux-gnu
+
+  windows-x64:
+    run: rustup target add x86_64-pc-windows-msvc
+
+# ── Build ──────────────────────────────────────────────────────────────
+build:
+  linux-x64:
+    run: npm run tauri build -- --target x86_64-unknown-linux-gnu
+
+  windows-x64:
+    run: npm run tauri build -- --target x86_64-pc-windows-msvc
+
+# ── Post-Build Verification ────────────────────────────────────────────
+post_build:
+  - name: "Assert artifacts exist"
+    run: |
+      if [ "$ANTIGRAVITY_TARGET" = "linux-x64" ]; then
+        ls src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage || {
+          echo "FATAL: AppImage artifact not found after build."
+          exit 1
+        }
+        echo "Linux artifacts verified."
+      fi
+
+  - name: "Assert binary is not debug build"
+    run: |
+      if [ "$ANTIGRAVITY_TARGET" = "linux-x64" ]; then
+        BIN="src-tauri/target/x86_64-unknown-linux-gnu/release/alastor-native-engine"
+        file "$BIN" | grep -q "not stripped" && {
+          echo "WARNING: Binary is unstripped. Expected release build."
+        }
+        # Verify no debug symbols in release artifact
+        objdump -h "$BIN" | grep -q "\.debug_info" && {
+          echo "WARNING: Debug symbols present in release binary."
+        } || echo "Release binary verified — no debug symbols."
+      fi
+
+# ── Environment Variables ──────────────────────────────────────────────
+# Set these as secrets in your Antigravity environment config.
+# Do NOT hardcode values here.
+env:
+  required:
+    - TAURI_SIGNING_PRIVATE_KEY        # Ed25519 private key for update signing
+    - TAURI_SIGNING_PRIVATE_KEY_PASSWORD  # Passphrase (set empty string if key is unencrypted)
+
+  optional:
+    - TAURI_DEBUG                     # Set to "1" for sourcemap + unminified builds
+    - GITHUB_TOKEN                    # Only needed if uploading to GitHub Releases
+
+# ── Signing ────────────────────────────────────────────────────────────
+# Tauri uses Ed25519 for update signature verification.
+# Generate a keypair ONCE and store in secrets:
+#   npx tauri signer generate -w ~/.tauri/alastor.key
+# The public key goes into src-tauri/tauri.conf.json under plugins.updater.pubkey
+signing:
+  method: tauri_updater_signing
+  key_env: TAURI_SIGNING_PRIVATE_KEY
+  password_env: TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
+# ── Artifact Upload ────────────────────────────────────────────────────
+upload:
+  destination: github_releases        # or s3, or antigravity_registry — adjust as needed
+  tag_pattern: "v{version}"
+  files:
+    - "**/*.AppImage"
+    - "**/*.deb"
+    - "**/*.exe"
+    - "**/*.msi"
+    - "**/*.sig"                       # Tauri updater signature sidecar files
+
+# ── Failure Policy ────────────────────────────────────────────────────
+on_failure:
+  notify: true
+  fail_fast: true                      # abort matrix on first failure — don't waste runner time
+  retain_logs: true
+
+# ── Change Summary (for audit trail) ──────────────────────────────────
+changelog:
+  - "BUG-01: Pinned vite ^7.0.4 → ^5.4.19 (Node 18 engine compatibility)"
+  - "BUG-02: Pinned zustand ^5.0.14 → ^4.5.2 (store middleware regression)"
+  - "BUG-03: Removed @tauri-apps/plugin-opener (JS added without Rust registration)"
+  - "BUG-04: Restored envPrefix + build.target in vite.config.ts"
+  - "BUG-05: Fixed server.host: false → undefined in vite.config.ts"
+  - "BUG-06: Restored :root CSS variable block in src/index.css"
+  - "BUG-07: Pinned lucide-react ^1.17.0 → ^0.383.0 (LucideIcon type export)"
